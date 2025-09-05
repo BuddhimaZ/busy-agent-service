@@ -33,7 +33,7 @@ jobs:
       - name: Determine Docker tags
         id: meta
         run: |
-          REPO=ghcr.io/${{ github.repository }}
+          REPO=ghcr.io/${GITHUB_REPOSITORY,,}
           echo "REPO=$REPO" >> $GITHUB_OUTPUT
 
           if [[ "${GITHUB_REF_NAME}" == "master" ]]; then
