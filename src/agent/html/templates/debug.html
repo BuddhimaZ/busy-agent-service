@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Debug Logging Level Manager</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <meta charset="utf-8">
+</head>
+<body>
+    <h1>Debug Logging Level Manager</h1>
+    <form id="loggers-form">
+        <div style="margin-bottom: 1em;">
+            <label for="global-level"><b>Set All Modules to:</b></label>
+            <select id="global-level">
+                <option value="">(leave unchanged)</option>
+                <option value="NOTSET">NOTSET</option>
+                <option value="DEBUG">DEBUG</option>
+                <option value="INFO">INFO</option>
+                <option value="WARNING">WARNING</option>
+                <option value="ERROR">ERROR</option>
+                <option value="CRITICAL">CRITICAL</option>
+            </select>
+            <button type="button" id="apply-global">Apply</button>
+        </div>
+        <table border="1" id="loggers-table">
+            <thead>
+                <tr>
+                    <th>Module</th>
+                    <th>Level</th>
+                </tr>
+            </thead>
+            <tbody>
+                <!-- Rows injected by JavaScript -->
+            </tbody>
+        </table>
+        <button type="submit" style="margin-top:1em;">Save Levels</button>
+    </form>
+
+    <script>
+    const levels = ["NOTSET", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"];
+
+    // Load module list from backend
+    async function loadModules() {
+        // NOTE: adjust this path if your GET endpoint is different!
+        const resp = await fetch('/api/dev/debug/logging', {method: 'GET'});
+        const data = await resp.json();
+
+        let modules = [];
+        if (data.success && data.success.modules) {
+            modules = data.success.modules;
+        }
+
+        const tbody = document.getElementById('loggers-table').querySelector('tbody');
+        tbody.innerHTML = ""; // Clear table first
+        modules.forEach((mod, i) => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>
+                    ${mod.module}
+                    <input type="hidden" name="logger_${i}_module" value="${mod.module}">
+                </td>
+                <td>
+                    <select name="logger_${i}_level">
+                        ${levels.map(level =>
+                            `<option value="${level}"${level === mod.level ? " selected" : ""}>${level}</option>`
+                        ).join('')}
+                    </select>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    // Apply the global level to all rows
+    document.getElementById('apply-global').onclick = function() {
+        const selected = document.getElementById('global-level').value;
+        if (selected) {
+            document.querySelectorAll('select[name^="logger_"][name$="_level"]').forEach(sel => {
+                sel.value = selected;
+            });
+        }
+    };
+
+    // On form submit: collect all module/level pairs and submit
+    document.getElementById('loggers-form').onsubmit = async function(e) {
+        e.preventDefault();
+        const formData = new FormData(this);
+
+        let modules = [];
+        for (let i = 0; ; ++i) {
+            const moduleName = formData.get(`logger_${i}_module`);
+            const moduleLevel = formData.get(`logger_${i}_level`);
+            if (!moduleName) break;
+            modules.push({
+                module: moduleName,
+                level: moduleLevel
+            });
+        }
+
+        // Optionally collect a global level from dropdown (null if none)
+        let globalLevel = document.getElementById('global-level').value || null;
+
+        // Build request body as your DevDebugLoggingRequest expects
+        const requestBody = {
+            modules: modules,
+            level: globalLevel // Or null if not setting globally
+        };
+
+        // Send to FastAPI backend (adjust path if needed)
+        const resp = await fetch('/api/dev/debug/logging', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(requestBody)
+        });
+        const data = await resp.json();
+
+        // Handle unified response model
+        if (data.success && data.success.modules) {
+            alert("Levels updated successfully:\n" + data.success.modules.map(
+                mod => `${mod.module}: ${mod.level}`
+            ).join('\n'));
+            // Optionally, reload the table
+            loadModules();
+        } else if (data.error && data.error.message) {
+            alert("Error: " + data.error.message);
+        } else {
+            alert("Unexpected response from server.");
+        }
+    };
+
+    // Initial table load
+    loadModules();
+    </script>
+</body>
+</html>
